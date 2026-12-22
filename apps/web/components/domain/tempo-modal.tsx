@@ -35,6 +35,9 @@ export function TempoModal({
   contrattoId,
   trigger = "Registra tempo",
   triggerVariant,
+  ticketId,
+  progettoId,
+  clienteFisso,
 }: {
   opzioni: OpzioniTempo;
   voce?: VoceModificabile;
@@ -42,6 +45,12 @@ export function TempoModal({
   contrattoId?: string;
   trigger?: React.ReactNode;
   triggerVariant?: "primary" | "secondary" | "ghost";
+  /** registra su questo ticket (dalla sua pagina) */
+  ticketId?: string;
+  /** registra su questo progetto (dalla sua pagina) */
+  progettoId?: string;
+  /** il cliente è quello del progetto: non si sceglie */
+  clienteFisso?: string;
 }) {
   return (
     <FormModal
@@ -54,6 +63,9 @@ export function TempoModal({
     >
       {voce && <input type="hidden" name="id" value={voce.id} />}
       {voce?.ticketId && <input type="hidden" name="ticketId" value={voce.ticketId} />}
+      {!voce && ticketId && <input type="hidden" name="ticketId" value={ticketId} />}
+      {!voce && progettoId && <input type="hidden" name="progettoId" value={progettoId} />}
+      {!voce && clienteFisso && <input type="hidden" name="clienteRefId" value={clienteFisso} />}
       <Field label="Contratto a ore" hint="Facoltativo" name="monteOreId">
         <Select name="monteOreId" defaultValue={voce?.monteOreId ?? contrattoId ?? ""}>
           <option value="">Nessun contratto</option>
@@ -64,16 +76,18 @@ export function TempoModal({
           ))}
         </Select>
       </Field>
-      <Field label="Cliente" hint="Serve se non scegli un contratto" name="clienteRefId">
-        <Select name="clienteRefId" defaultValue={voce?.clienteRefId ?? ""}>
-          <option value="">—</option>
-          {opzioni.clienti.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.nome}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      {!clienteFisso && (
+        <Field label="Cliente" hint="Serve se non scegli un contratto" name="clienteRefId">
+          <Select name="clienteRefId" defaultValue={voce?.clienteRefId ?? ""}>
+            <option value="">—</option>
+            {opzioni.clienti.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nome}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Data" name="data">
           <Input name="data" type="date" required defaultValue={voce?.data ?? oggi()} />

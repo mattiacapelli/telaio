@@ -71,6 +71,7 @@ export const ORE: Record<string, Strumento> = {
     { clienteRefId: id.optional(), stato: z.enum(STATI_MONTE_ORE).optional() },
     async (db, { clienteRefId, stato }) =>
       (await riepilogoMonteOre(db, oggi(), { clienteRefId, stato })).map((r) => ({
+        progettoId: r.contratto.progettoId,
         id: r.contratto.id,
         nome: r.contratto.nome,
         cliente: r.cliente,
@@ -106,6 +107,9 @@ export const ORE: Record<string, Strumento> = {
       clienteRefId: id.describe("id locale del cliente (clienti_ref)"),
       ragioneSocialeId: id.describe("emittente delle fatture e dell'estratto ore"),
       preventivoId: id.optional(),
+      progettoId: id
+        .optional()
+        .describe("se c'è, il contratto vale solo per quel progetto del cliente"),
       nome: campiContratto.nome,
       minutiIncluse: campiContratto.minutiIncluse,
       tariffaOrariaCent: campiContratto.tariffaOrariaCent.optional(),
@@ -114,8 +118,8 @@ export const ORE: Record<string, Strumento> = {
       dataInizio: campiContratto.dataInizio,
       dataFine: campiContratto.dataFine,
     },
-    (db, { clienteRefId, ragioneSocialeId, preventivoId, ...dati }) =>
-      creaMonteOre(db, { clienteRefId, ragioneSocialeId, preventivoId, dati }),
+    (db, { clienteRefId, ragioneSocialeId, preventivoId, progettoId, ...dati }) =>
+      creaMonteOre(db, { clienteRefId, ragioneSocialeId, preventivoId, progettoId, dati }),
   ),
 
   modifica_monte_ore: strumento(

@@ -4,7 +4,16 @@ import {
   formattaOre,
   importoOreExtraCent,
 } from "@telaio/core";
-import { elencaTempo, getDb, riepilogoMonteOre } from "@telaio/db";
+import {
+  and,
+  elencaTempo,
+  eq,
+  getDb,
+  isNull,
+  preventivi,
+  progetti,
+  riepilogoMonteOre,
+} from "@telaio/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -43,12 +52,24 @@ export default async function MonteOreDettaglioPage({
   const [riepilogo] = await riepilogoMonteOre(db, dataOggi, { id });
   if (!riepilogo) notFound();
   const { contratto: m, cliente, corrente, cicli } = riepilogo;
-  const [voci, opzioni, emittenti] = await Promise.all([
+  const [voci, opzioni, emittenti, [origine], [dedicato]] = await Promise.all([
     corrente
       ? elencaTempo(db, { monteOreId: id, da: corrente.inizio, a: corrente.fine })
       : Promise.resolve([]),
     opzioniTempo(db, dataOggi),
     elencaEmittenti(db),
+    m.preventivoId
+      ? db
+          .select({ id: preventivi.id, numero: preventivi.numero })
+          .from(preventivi)
+          .where(and(eq(preventivi.id, m.preventivoId), isNull(preventivi.deletedAt)))
+      : Promise.resolve([]),
+    m.progettoId
+      ? db
+          .select({ id: progetti.id, codice: progetti.codice, nome: progetti.nome })
+          .from(progetti)
+          .where(eq(progetti.id, m.progettoId))
+      : Promise.resolve([]),
   ]);
   const concluso = m.stato === "concluso";
 
@@ -60,6 +81,26 @@ export default async function MonteOreDettaglioPage({
           <>
             {cliente} · {formattaOre(m.minutiIncluse)} per periodo, dal giorno{" "}
             {Number(m.dataInizio.slice(8))} del mese · arrotondamento {m.arrotondamentoMinuti} min
+            {dedicato ? (
+              <>
+                {" "}
+                · solo per il progetto{" "}
+                <Link href={`/progetti/${dedicato.id}`} className="underline">
+                  {dedicato.codice}
+                </Link>
+              </>
+            ) : (
+              " · vale per tutti i progetti del cliente"
+            )}
+            {origine && (
+              <>
+                {" "}
+                · da{" "}
+                <Link href={`/preventivi/${origine.id}`} className="underline">
+                  preventivo {origine.numero ?? "in bozza"}
+                </Link>
+              </>
+            )}
           </>
         }
         stato={

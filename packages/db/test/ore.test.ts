@@ -20,7 +20,7 @@ import {
   timerAttivo,
 } from "../src/ore";
 import { creaProgetto } from "../src/progetti";
-import { clientiRef, fatture, ragioniSociali } from "../src/schema";
+import { clientiRef, fatture, preventivi, ragioniSociali } from "../src/schema";
 import { creaTicket } from "../src/ticket";
 import { creaDbTemporaneo, type DbTemporaneo, URL_SERVER } from "./db-temporaneo";
 
@@ -57,6 +57,103 @@ describe.skipIf(!URL_SERVER)("monte ore e tempo (Postgres reale)", () => {
     });
 
   describe("contratti", () => {
+    it("nasce da un preventivo dello stesso cliente e rifiuta quello di un altro", async () => {
+      const [p] = await t.db
+        .insert(preventivi)
+        .values({
+          ragioneSocialeId: rsId,
+          clienteRefId: clienteId,
+          anno: 2026,
+          numero: "P-2026-001",
+          oggetto: "Assistenza",
+          validoFino: "2026-12-31",
+          snapshot: { emittente: {}, cliente: {}, regole: {} },
+        })
+        .returning();
+      const dati = { nome: "Assistenza", minutiIncluse: 600, dataInizio: "2026-01-15" };
+      const { id } = await creaMonteOre(t.db, {
+        clienteRefId: clienteId,
+        ragioneSocialeId: rsId,
+        preventivoId: p?.id,
+        dati,
+      });
+      const [r] = await riepilogoMonteOre(t.db, "2026-01-20", { id });
+      expect(r?.contratto.preventivoId).toBe(p?.id);
+      await expect(
+        creaMonteOre(t.db, {
+          clienteRefId: altroClienteId,
+          ragioneSocialeId: rsId,
+          preventivoId: p?.id,
+          dati,
+        }),
+      ).rejects.toThrow("altro cliente");
+      await expect(
+        creaMonteOre(t.db, {
+          clienteRefId: clienteId,
+          ragioneSocialeId: rsId,
+          preventivoId: "00000000-0000-4000-8000-000000000000",
+          dati,
+        }),
+      ).rejects.toThrow("Preventivo non trovato");
+    });
+
+    it("un contratto dedicato a un progetto conta solo il suo tempo e lo assegna da solo", async () => {
+      const a = await creaProgetto(t.db, { dati: { nome: "Sito" }, clienteRefId: clienteId });
+      const b = await creaProgetto(t.db, { dati: { nome: "App" }, clienteRefId: clienteId });
+      const estraneo = await creaProgetto(t.db, {
+        dati: { nome: "Altro" },
+        clienteRefId: altroClienteId,
+      });
+      const dati = { nome: "Sito ore", minutiIncluse: 600, dataInizio: "2026-01-15" };
+      await expect(
+        creaMonteOre(t.db, {
+          clienteRefId: clienteId,
+          ragioneSocialeId: rsId,
+          progettoId: estraneo.id,
+          dati,
+        }),
+      ).rejects.toThrow("altro cliente");
+      const { id: dedicato } = await creaMonteOre(t.db, {
+        clienteRefId: clienteId,
+        ragioneSocialeId: rsId,
+        progettoId: a.id,
+        dati,
+      });
+      const { id: generale } = await contratto({ nome: "Generale" });
+
+      // senza indicare il progetto, la voce prende quello del contratto
+      const v = await registraTempo(t.db, { monteOreId: dedicato, data: "2026-01-20", minuti: 30 });
+      const [voce] = await elencaTempo(t.db, { progettoId: a.id });
+      expect(voce?.v.id).toBe(v.id);
+      // un altro progetto non può usarlo; il contratto generale va bene su entrambi
+      await expect(
+        registraTempo(t.db, {
+          monteOreId: dedicato,
+          progettoId: b.id,
+          data: "2026-01-20",
+          minuti: 30,
+        }),
+      ).rejects.toThrow("dedicato a un altro progetto");
+      await registraTempo(t.db, {
+        monteOreId: generale,
+        progettoId: b.id,
+        data: "2026-01-20",
+        minuti: 30,
+      });
+
+      // per ogni progetto valgono i suoi contratti e quelli generali del cliente
+      const nomi = async (p: { id: string }) =>
+        (
+          await riepilogoMonteOre(t.db, "2026-01-20", {
+            perProgetto: { id: p.id, clienteRefId: clienteId },
+          })
+        )
+          .map((r) => r.contratto.nome)
+          .sort();
+      expect(await nomi(a)).toEqual(["Generale", "Sito ore"]);
+      expect(await nomi(b)).toEqual(["Generale"]);
+    });
+
     it("si crea con i valori predefiniti e si rifiuta cliente o dati sbagliati", async () => {
       const { id } = await contratto();
       const [r] = await riepilogoMonteOre(t.db, "2026-01-20");

@@ -80,12 +80,18 @@ export async function creaMonteOreAction(_: ActionState, form: FormData): Promis
     };
   const l = leggiDati(form);
   if (!l.ok) return l.state;
+  const preventivoId = z.uuid().safeParse(form.get("preventivoId"));
+  // dal progetto si sceglie se il contratto è solo suo o di tutto il cliente
+  const progettoId = z.uuid().safeParse(form.get("progettoId"));
+  const dedicato = progettoId.success && form.get("ambito") !== "cliente";
   let id: string;
   try {
     const db = getDb();
     ({ id } = await creaMonteOre(db, {
       clienteRefId: clienteRefId.data,
       ragioneSocialeId: emittente.data,
+      preventivoId: preventivoId.success ? preventivoId.data : null,
+      progettoId: dedicato ? progettoId.data : null,
       dati: l.dati,
     }));
     await audit(db, {
@@ -93,12 +99,18 @@ export async function creaMonteOreAction(_: ActionState, form: FormData): Promis
       azione: "monte_ore.creato",
       entita: "monte_ore",
       entitaId: id,
-      dettagli: { nome: l.dati.nome, minutiIncluse: l.dati.minutiIncluse },
+      dettagli: {
+        nome: l.dati.nome,
+        minutiIncluse: l.dati.minutiIncluse,
+        ...(preventivoId.success && { preventivoId: preventivoId.data }),
+      },
     });
   } catch (e) {
     return errore(e, "Contratto non creato");
   }
   ricarica();
+  // creato dalla scheda di un progetto: si resta lì
+  if (progettoId.success) return { ok: true, message: "Monte ore creato" };
   redirect(`/monte-ore/${id}`);
 }
 

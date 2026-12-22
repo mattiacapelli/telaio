@@ -7,13 +7,14 @@ import {
   type StatoMonteOre,
   storicoMonteOre,
 } from "@telaio/core";
-import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { Database } from "./client";
 import {
   clientiRef,
   fatture,
   monteOre,
   monteOreExtra,
+  preventivi,
   progetti,
   ragioniSociali,
   ticket,
@@ -43,6 +44,8 @@ export async function creaMonteOre(
     clienteRefId: string;
     ragioneSocialeId: string;
     preventivoId?: string | null;
+    /** contratto dedicato a un progetto del cliente */
+    progettoId?: string | null;
     dati: unknown;
   },
 ): Promise<{ id: string }> {
@@ -53,12 +56,30 @@ export async function creaMonteOre(
     .from(clientiRef)
     .where(eq(clientiRef.id, input.clienteRefId));
   if (!c) throw new Error("Cliente non trovato");
+  if (input.progettoId) {
+    const [pr] = await db
+      .select({ clienteRefId: progetti.clienteRefId })
+      .from(progetti)
+      .where(and(eq(progetti.id, input.progettoId), isNull(progetti.deletedAt)));
+    if (!pr) throw new Error("Progetto non trovato");
+    if (pr.clienteRefId !== c.id) throw new Error("Il progetto è di un altro cliente");
+  }
+  if (input.preventivoId) {
+    const [p] = await db
+      .select({ clienteRefId: preventivi.clienteRefId, stato: preventivi.stato })
+      .from(preventivi)
+      .where(and(eq(preventivi.id, input.preventivoId), isNull(preventivi.deletedAt)));
+    if (!p) throw new Error("Preventivo non trovato");
+    if (p.clienteRefId && p.clienteRefId !== c.id)
+      throw new Error("Il preventivo è di un altro cliente");
+  }
   const [r] = await db
     .insert(monteOre)
     .values({
       clienteRefId: c.id,
       ragioneSocialeId: input.ragioneSocialeId,
       preventivoId: input.preventivoId ?? null,
+      progettoId: input.progettoId ?? null,
       ...dati,
     })
     .returning({ id: monteOre.id });
@@ -182,8 +203,16 @@ export interface RiepilogoMonteOre {
 export async function riepilogoMonteOre(
   db: Database,
   oggi: string,
-  filtri: { id?: string; clienteRefId?: string; stato?: StatoMonteOre } = {},
+  filtri: {
+    id?: string;
+    clienteRefId?: string;
+    stato?: StatoMonteOre;
+    /** i contratti che valgono per un progetto: i suoi e quelli generali del suo cliente */
+    perProgetto?: { id: string; clienteRefId: string | null };
+  } = {},
 ): Promise<RiepilogoMonteOre[]> {
+  const pp = filtri.perProgetto;
+  if (pp && !pp.clienteRefId) return [];
   const contratti = await db
     .select({ m: monteOre, cliente: clientiRef.nome })
     .from(monteOre)
@@ -194,6 +223,12 @@ export async function riepilogoMonteOre(
         filtri.id ? eq(monteOre.id, filtri.id) : undefined,
         filtri.clienteRefId ? eq(monteOre.clienteRefId, filtri.clienteRefId) : undefined,
         filtri.stato ? eq(monteOre.stato, filtri.stato) : undefined,
+        pp?.clienteRefId
+          ? and(
+              eq(monteOre.clienteRefId, pp.clienteRefId),
+              or(eq(monteOre.progettoId, pp.id), isNull(monteOre.progettoId)),
+            )
+          : undefined,
       ),
     )
     .orderBy(asc(monteOre.stato), desc(monteOre.dataInizio));
@@ -271,6 +306,7 @@ export interface DatiTempo {
 async function risolvi(tx: Tx | Database, d: DatiTempo) {
   let clienteRefId = d.clienteRefId ?? null;
   let passo: number | null = null;
+  let progettoContratto: string | null = null;
   if (d.monteOreId) {
     const [m] = await tx
       .select()
@@ -284,6 +320,7 @@ async function risolvi(tx: Tx | Database, d: DatiTempo) {
       throw new Error("La data è fuori dal periodo del contratto");
     clienteRefId = m.clienteRefId;
     passo = m.arrotondamentoMinuti;
+    progettoContratto = m.progettoId;
   }
   let progettoId = d.progettoId ?? null;
   if (d.ticketId) {
@@ -295,6 +332,12 @@ async function risolvi(tx: Tx | Database, d: DatiTempo) {
     if (progettoId && progettoId !== t.progettoId)
       throw new Error("Il ticket non appartiene a quel progetto");
     progettoId = t.progettoId;
+  }
+  // un contratto dedicato a un progetto conta solo il tempo di quel progetto (e lo assegna da solo)
+  if (progettoContratto) {
+    if (progettoId && progettoId !== progettoContratto)
+      throw new Error("Il contratto è dedicato a un altro progetto");
+    progettoId = progettoContratto;
   }
   if (progettoId) {
     const [p] = await tx

@@ -22,6 +22,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AllegaDocumenti } from "@/components/domain/allega-documenti";
 import { ElencoDocumenti, rigaDocumento } from "@/components/domain/elenco-documenti";
+import { TempoModal } from "@/components/domain/tempo-modal";
 import {
   EliminaCommento,
   EliminaTicket,
@@ -36,8 +37,9 @@ import { Card, CardHeader, EmptyState } from "@/components/ui/card";
 import { DefList } from "@/components/ui/def-list";
 import { PageHeader } from "@/components/ui/page-header";
 import { leggiArchivio } from "@/lib/archivio/config";
-import { formatData } from "@/lib/date";
+import { formatData, oggi } from "@/lib/date";
 import { PRIORITA_PROGETTO, STATO_TICKET } from "@/lib/stati";
+import { contrattiDelProgetto } from "@/lib/tempo-opzioni";
 
 export const metadata = { title: "Ticket" };
 export const dynamic = "force-dynamic";
@@ -54,7 +56,12 @@ export default async function TicketPage({
   if (!/^[0-9a-f-]{36}$/.test(id) || !/^\d{1,9}$/.test(numero)) notFound();
   const db = getDb();
   const [riga] = await db
-    .select({ t: ticket, codice: progetti.codice, nomeProgetto: progetti.nome })
+    .select({
+      t: ticket,
+      codice: progetti.codice,
+      nomeProgetto: progetti.nome,
+      clienteRefId: progetti.clienteRefId,
+    })
     .from(ticket)
     .innerJoin(progetti, eq(progetti.id, ticket.progettoId))
     .where(
@@ -63,7 +70,7 @@ export default async function TicketPage({
   if (!riga) notFound();
   const { t } = riga;
   const codice = codiceTicket(riga.codice, t.numero);
-  const [commenti, documenti, utenti, archivio, tempo] = await Promise.all([
+  const [commenti, documenti, utenti, archivio, tempo, contratti] = await Promise.all([
     db
       .select({ c: ticketCommenti, autore: users.name })
       .from(ticketCommenti)
@@ -74,7 +81,9 @@ export default async function TicketPage({
     db.select({ id: users.id, nome: users.name }).from(users).orderBy(asc(users.name)),
     leggiArchivio(db),
     elencaTempo(db, { ticketId: t.id, limite: 50 }),
+    contrattiDelProgetto(db, oggi(), { id, clienteRefId: riga.clienteRefId }, "attivo"),
   ]);
+  const contrattiUsabili = contratti.map((c) => ({ id: c.contratto.id, nome: c.contratto.nome }));
   const nome = (uid: string | null) => utenti.find((u) => u.id === uid)?.nome ?? null;
   const stato = STATO_TICKET[t.stato];
   const priorita = PRIORITA_PROGETTO[t.priorita];
@@ -113,7 +122,15 @@ export default async function TicketPage({
                 scadenza: t.scadenza ?? "",
               }}
             />
-            <AvviaTimerTicket ticketId={t.id} />
+            {riga.clienteRefId && (
+              <TempoModal
+                opzioni={{ clienti: [], contratti: contrattiUsabili }}
+                ticketId={t.id}
+                clienteFisso={riga.clienteRefId}
+                triggerVariant="secondary"
+              />
+            )}
+            <AvviaTimerTicket ticketId={t.id} contratti={contrattiUsabili} />
             <EliminaTicket id={t.id} codice={codice} />
           </>
         }
@@ -159,7 +176,7 @@ export default async function TicketPage({
             />
             {tempo.length === 0 ? (
               <p className="text-sm text-fg-2">
-                Nessun tempo registrato. Avvia il timer dal pulsante in alto.
+                Nessun tempo registrato. Avvia il timer o registra il tempo dai pulsanti in alto.
               </p>
             ) : (
               <ul className="divide-y divide-line text-sm">

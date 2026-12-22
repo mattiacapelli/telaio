@@ -22,6 +22,7 @@ import {
   fatture,
   getDb,
   isNull,
+  monteOre,
   preventivi,
   preventivoRighe,
   progettiDelPreventivo,
@@ -36,6 +37,7 @@ import { AccettaPreventivo } from "@/components/domain/accetta-preventivo";
 import { AllegaDocumenti } from "@/components/domain/allega-documenti";
 import { ElencoDocumenti, rigaDocumento } from "@/components/domain/elenco-documenti";
 import { ModificaDataPreventivo } from "@/components/domain/modifica-date";
+import { MonteOreModal } from "@/components/domain/monte-ore-modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -46,6 +48,7 @@ import { Tag } from "@/components/ui/tag";
 import { leggiArchivio } from "@/lib/archivio/config";
 import { formatData, oggi } from "@/lib/date";
 import { STATO_PREVENTIVO, STATO_PROGETTO } from "@/lib/stati";
+import { elencaEmittenti } from "@/lib/tempo-opzioni";
 import { cambiaStatoPreventivoAction } from "./actions";
 
 export const metadata = { title: "Preventivo" };
@@ -67,32 +70,47 @@ export default async function PreventivoPage({ params }: { params: Promise<{ id:
   const db = getDb();
   const [p] = await db.select().from(preventivi).where(eq(preventivi.id, id));
   if (!p) notFound();
-  const [righe, [rs], progettiCollegati, [fattura], abbonamentiCreati, allegati, archivio] =
-    await Promise.all([
-      db
-        .select()
-        .from(preventivoRighe)
-        .where(eq(preventivoRighe.preventivoId, id))
-        .orderBy(asc(preventivoRighe.posizione)),
-      db.select().from(ragioniSociali).where(eq(ragioniSociali.id, p.ragioneSocialeId)),
-      progettiDelPreventivo(db, id),
-      db
-        .select({ id: fatture.id, numero: fatture.numero })
-        .from(fatture)
-        .where(
-          and(
-            eq(fatture.preventivoId, id),
-            eq(fatture.origine, "preventivo"),
-            isNull(fatture.deletedAt),
-          ),
+  const [
+    righe,
+    [rs],
+    progettiCollegati,
+    [fattura],
+    abbonamentiCreati,
+    allegati,
+    archivio,
+    contratti,
+    emittenti,
+  ] = await Promise.all([
+    db
+      .select()
+      .from(preventivoRighe)
+      .where(eq(preventivoRighe.preventivoId, id))
+      .orderBy(asc(preventivoRighe.posizione)),
+    db.select().from(ragioniSociali).where(eq(ragioniSociali.id, p.ragioneSocialeId)),
+    progettiDelPreventivo(db, id),
+    db
+      .select({ id: fatture.id, numero: fatture.numero })
+      .from(fatture)
+      .where(
+        and(
+          eq(fatture.preventivoId, id),
+          eq(fatture.origine, "preventivo"),
+          isNull(fatture.deletedAt),
         ),
-      db
-        .select({ id: abbonamenti.id, rigaId: abbonamenti.preventivoRigaId })
-        .from(abbonamenti)
-        .where(and(eq(abbonamenti.preventivoId, id), isNull(abbonamenti.deletedAt))),
-      allegatiDi(db, { preventivoId: id }),
-      leggiArchivio(db),
-    ]);
+      ),
+    db
+      .select({ id: abbonamenti.id, rigaId: abbonamenti.preventivoRigaId })
+      .from(abbonamenti)
+      .where(and(eq(abbonamenti.preventivoId, id), isNull(abbonamenti.deletedAt))),
+    allegatiDi(db, { preventivoId: id }),
+    leggiArchivio(db),
+    db
+      .select({ id: monteOre.id, nome: monteOre.nome, stato: monteOre.stato })
+      .from(monteOre)
+      .where(and(eq(monteOre.preventivoId, id), isNull(monteOre.deletedAt)))
+      .orderBy(asc(monteOre.createdAt)),
+    elencaEmittenti(db),
+  ]);
 
   const regole = p.snapshot.regole as unknown as RegoleFiscali;
   const cliente = p.snapshot.cliente as {
@@ -211,6 +229,19 @@ export default async function PreventivoPage({ params }: { params: Promise<{ id:
                 </Button>
               </form>
             ))}
+            {accettato && p.clienteRefId && (
+              <MonteOreModal
+                emittenti={emittenti}
+                clienti={[{ id: p.clienteRefId, nome: cliente.nome ?? "Cliente" }]}
+                clienteRefId={p.clienteRefId}
+                preventivo={{
+                  id: p.id,
+                  nome: p.oggetto ?? p.numero ?? "Assistenza",
+                  ragioneSocialeId: p.ragioneSocialeId,
+                }}
+                triggerTesto="Crea contratto a ore"
+              />
+            )}
             {puoCreareProgetto && (
               <CreaProgettoDaPreventivo preventivoId={p.id} nomeIniziale={p.oggetto} />
             )}
@@ -564,6 +595,26 @@ export default async function PreventivoPage({ params }: { params: Promise<{ id:
                     </Link>
                     <Badge variant={STATO_PROGETTO[pr.stato]?.variante} dot>
                       {STATO_PROGETTO[pr.stato]?.label}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+          {contratti.length > 0 && (
+            <Card>
+              <CardHeader
+                title="Contratti a ore"
+                description={`${contratti.length} ${contratti.length === 1 ? "contratto collegato" : "contratti collegati"}`}
+              />
+              <ul className="divide-y divide-line text-sm">
+                {contratti.map((c) => (
+                  <li key={c.id} className="flex items-center justify-between gap-3 py-2">
+                    <Link href={`/monte-ore/${c.id}`} className="min-w-0 truncate hover:underline">
+                      {c.nome}
+                    </Link>
+                    <Badge variant={c.stato === "attivo" ? "ok" : "neutral"} dot>
+                      {c.stato === "attivo" ? "Attivo" : "Concluso"}
                     </Badge>
                   </li>
                 ))}

@@ -36,6 +36,7 @@ const schemaVoce = z.object({
   clienteRefId: uuidOpt,
   monteOreId: uuidOpt,
   ticketId: uuidOpt,
+  progettoId: uuidOpt,
   data: z.string().regex(reData, "Data non valida"),
   durata,
   descrizione: testoOpt,
@@ -79,7 +80,8 @@ export async function modificaTempoAction(_: ActionState, form: FormData): Promi
   if (!id.success) return { ok: false, message: "Identificativo non valido" };
   const r = leggi(schemaVoce, form);
   if (!r.ok) return r.state;
-  const { durata: minuti, fatturabile, ...resto } = r.data;
+  // il progetto di una voce non si cambia da qui: segue il ticket e il contratto
+  const { durata: minuti, fatturabile, progettoId: _progetto, ...resto } = r.data;
   try {
     const db = getDb();
     await modificaTempo(db, id.data, { ...resto, minuti, fatturabile: fatturabile !== undefined });
@@ -121,6 +123,7 @@ const schemaTimer = z.object({
   clienteRefId: uuidOpt,
   monteOreId: uuidOpt,
   ticketId: uuidOpt,
+  progettoId: uuidOpt,
   descrizione: testoOpt,
 });
 

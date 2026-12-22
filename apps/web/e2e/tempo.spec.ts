@@ -36,6 +36,12 @@ async function pulisciExtra(monteOreId: string) {
 }
 
 async function pulisci() {
+  await sql`delete from voci_tempo where descrizione like 'e2e-prog%'`;
+  await sql`delete from monte_ore where nome = 'E2E-ORE dedicato'`;
+  await sql`delete from ticket where titolo = 'E2E-PROG ticket'`;
+  await sql`delete from progetti where codice = 'E2E-PROG-001'`;
+  await sql`delete from monte_ore where nome = 'E2E-ORE da preventivo'`;
+  await sql`delete from preventivi where numero = 'E2E-ORE-P1'`;
   const contratti = await sql`select id from monte_ore where nome = ${NOME}`;
   for (const { id } of contratti) await pulisciExtra(id);
   await sql`delete from voci_tempo where ticket_id in (select id from ticket where titolo = 'E2E-ORE ticket')`;
@@ -278,6 +284,10 @@ test("dal ticket: il timer parte con il cliente del progetto e il tempo compare 
   await sql`update progetti set ultimo_ticket = 1 where id = ${progetto}`;
   await accedi(page);
   await page.goto(`/progetti/${progetto}/ticket/1`);
+  // il contratto del cliente è già proposto: qui il tempo si conta senza contratto
+  await page
+    .getByLabel("Contratto a ore su cui contare il tempo")
+    .selectOption({ label: "Nessun contratto" });
   await page.getByRole("button", { name: "Avvia timer" }).click();
   await expect(page.getByRole("link", { name: /Timer in corso/ })).toBeVisible();
   await page.goto("/timer");
@@ -289,6 +299,77 @@ test("dal ticket: il timer parte con il cliente del progetto e il tempo compare 
   const [v] =
     await sql`select progetto_id, cliente_ref_id from voci_tempo where ticket_id in (select id from ticket where titolo = 'E2E-ORE ticket')`;
   expect(v).toMatchObject({ progetto_id: progetto, cliente_ref_id: cliente });
+});
+
+test("dal preventivo accettato si crea il contratto a ore, già collegato", async ({ page }) => {
+  const [{ id: cliente }] =
+    await sql`select id from clienti_ref where twenty_company_id = 'demo-1'`;
+  const [{ id: rs }] = await sql`select id from ragioni_sociali order by created_at limit 1`;
+  const [{ id: prev }] =
+    await sql`insert into preventivi (ragione_sociale_id, cliente_ref_id, anno, numero, oggetto, stato, valido_fino, snapshot)
+    values (${rs}, ${cliente}, 2026, 'E2E-ORE-P1', 'E2E-ORE da preventivo', 'accettato', '2026-12-31', '{"emittente":{},"cliente":{"nome":"Trattoria Da Marco"},"regole":{}}'::jsonb) returning id`;
+  await accedi(page);
+  await page.goto(`/preventivi/${prev}`);
+  await page.getByRole("button", { name: "Crea contratto a ore" }).click();
+  const dialogo = page.getByRole("dialog");
+  await expect(dialogo.locator('input[name="nome"]')).toHaveValue("E2E-ORE da preventivo");
+  await dialogo.locator('input[name="oreIncluse"]').fill("5");
+  await dialogo.getByRole("button", { name: "Salva" }).click();
+  await expect(page).toHaveURL(/\/monte-ore\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("link", { name: /preventivo E2E-ORE-P1/ })).toBeVisible();
+  await page.getByRole("link", { name: /preventivo E2E-ORE-P1/ }).click();
+  await expect(page.getByRole("link", { name: "E2E-ORE da preventivo" })).toBeVisible();
+});
+
+test("dal progetto: monte ore dedicato, tempo sul progetto e su un ticket", async ({ page }) => {
+  const [{ id: cliente }] =
+    await sql`select id from clienti_ref where twenty_company_id = 'demo-1'`;
+  const [{ id: progetto }] =
+    await sql`insert into progetti (codice, nome, cliente_ref_id) values ('E2E-PROG-001', 'E2E-PROG progetto', ${cliente}) returning id`;
+  await sql`insert into ticket (progetto_id, numero, titolo, posizione) values (${progetto}, 1, 'E2E-PROG ticket', 1000)`;
+  await sql`update progetti set ultimo_ticket = 1 where id = ${progetto}`;
+  await accedi(page);
+  await page.goto(`/progetti/${progetto}`);
+  await expect(page.getByText("Monte ore e tempo")).toBeVisible();
+
+  // nuovo monte ore dedicato al progetto, senza uscire dalla pagina
+  await page.getByRole("button", { name: "Nuovo monte ore" }).click();
+  const dialogo = page.getByRole("dialog");
+  await dialogo.locator('input[name="nome"]').fill("E2E-ORE dedicato");
+  await dialogo.locator('input[name="oreIncluse"]').fill("4");
+  await dialogo.locator('input[name="dataInizio"]').fill(giorniFa(2));
+  await dialogo.getByRole("button", { name: "Salva" }).click();
+  await expect(page.getByRole("link", { name: "E2E-ORE dedicato" })).toBeVisible();
+  await expect(page.getByText("Del progetto")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/progetti/${progetto}$`));
+
+  // tempo sul progetto: il contratto dedicato è già nell'elenco
+  await page.getByRole("button", { name: "Registra tempo" }).click();
+  const tempo = page.getByRole("dialog");
+  await tempo.locator('select[name="monteOreId"]').selectOption({ label: "E2E-ORE dedicato" });
+  await tempo.locator('input[name="durata"]').fill("1:10");
+  await tempo.locator('input[name="descrizione"]').fill("e2e-prog sul progetto");
+  await tempo.getByRole("button", { name: "Salva" }).click();
+  await expect(page.getByText("e2e-prog sul progetto")).toBeVisible();
+  // 1 h 10 → 1 h 15 contate
+  await expect(page.getByText("1 h 15 min su 4 h")).toBeVisible();
+
+  // tempo su un ticket dello stesso progetto, contato sullo stesso contratto
+  await page.goto(`/progetti/${progetto}/ticket/1`);
+  await page.getByRole("button", { name: "Registra tempo" }).click();
+  const t2 = page.getByRole("dialog");
+  await t2.locator('select[name="monteOreId"]').selectOption({ label: "E2E-ORE dedicato" });
+  await t2.locator('input[name="durata"]').fill("30m");
+  await t2.locator('input[name="descrizione"]').fill("e2e-prog sul ticket");
+  await t2.getByRole("button", { name: "Salva" }).click();
+  await expect(page.getByText("e2e-prog sul ticket")).toBeVisible();
+  const righe =
+    await sql`select progetto_id, ticket_id is not null as su_ticket from voci_tempo where descrizione like 'e2e-prog%'`;
+  expect(righe).toHaveLength(2);
+  expect(righe.every((r: { progetto_id: string }) => r.progetto_id === progetto)).toBe(true);
+  const [{ n }] =
+    await sql`select count(*)::int n from voci_tempo where descrizione like 'e2e-prog%' and monte_ore_id is not null`;
+  expect(n).toBe(2);
 });
 
 test("concluso non accetta tempo; con tempo registrato non si elimina; svuotato sì", async ({

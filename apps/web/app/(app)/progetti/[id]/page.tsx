@@ -41,6 +41,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AllegaDocumenti } from "@/components/domain/allega-documenti";
 import { ElencoDocumenti, rigaDocumento } from "@/components/domain/elenco-documenti";
+import { TempoProgetto } from "@/components/domain/tempo-progetto";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, EmptyState } from "@/components/ui/card";
@@ -293,6 +294,15 @@ export default async function ProgettoPage({ params }: { params: Promise<{ id: s
               />
             </div>
           </Card>
+
+          <TempoProgetto
+            progetto={{
+              id: p.id,
+              nome: p.nome,
+              clienteRefId: p.clienteRefId,
+              cliente: riga.cliente,
+            }}
+          />
 
           <Card>
             <CardHeader title="Descrizione" />

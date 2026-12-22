@@ -23,23 +23,45 @@ export function MonteOreModal({
   emittenti,
   contratto,
   clienteRefId,
+  preventivo,
+  progetto,
+  triggerTesto,
 }: {
   clienti?: { id: string; nome: string }[];
   emittenti: { id: string; nome: string }[];
   contratto?: MonteOreModificabile;
   /** precompila il cliente (dalla sua scheda) */
   clienteRefId?: string;
+  /** il preventivo accettato da cui nasce il contratto: precompila nome ed emittente */
+  preventivo?: { id: string; nome: string; ragioneSocialeId: string };
+  /** dalla scheda di un progetto: il contratto può valere solo per lui o per tutto il cliente */
+  progetto?: { id: string; nome: string };
+  triggerTesto?: string;
 }) {
   return (
     <FormModal
-      trigger={contratto ? "Modifica" : "Nuovo monte ore"}
-      triggerVariant={contratto ? "secondary" : "primary"}
+      trigger={contratto ? "Modifica" : (triggerTesto ?? "Nuovo monte ore")}
+      triggerVariant={contratto || preventivo ? "secondary" : "primary"}
       triggerSize={contratto ? undefined : "sm"}
       title={contratto ? "Modifica contratto a ore" : "Nuovo contratto a ore"}
       description="Ore incluse in ogni periodo mensile, che parte dal giorno di inizio. Le ore non usate decadono a fine periodo."
       action={contratto ? modificaMonteOreAction : creaMonteOreAction}
     >
       {contratto && <input type="hidden" name="id" value={contratto.id} />}
+      {preventivo && <input type="hidden" name="preventivoId" value={preventivo.id} />}
+      {progetto && <input type="hidden" name="progettoId" value={progetto.id} />}
+      {progetto && (
+        <Field
+          label="Vale per"
+          hint="Un contratto del cliente conta il tempo di tutti i suoi progetti"
+          name="ambito"
+        >
+          <Select name="ambito" defaultValue="progetto">
+            <option value="progetto">Solo questo progetto ({progetto.nome})</option>
+            <option value="cliente">Tutto il cliente</option>
+          </Select>
+        </Field>
+      )}
       {!contratto && (
         <Field label="Cliente" name="clienteRefId">
           <Select name="clienteRefId" required defaultValue={clienteRefId ?? ""}>
@@ -62,7 +84,9 @@ export function MonteOreModal({
         <Select
           name="ragioneSocialeId"
           required
-          defaultValue={contratto?.ragioneSocialeId ?? emittenti[0]?.id ?? ""}
+          defaultValue={
+            contratto?.ragioneSocialeId ?? preventivo?.ragioneSocialeId ?? emittenti[0]?.id ?? ""
+          }
         >
           {emittenti.map((e) => (
             <option key={e.id} value={e.id}>
@@ -77,7 +101,7 @@ export function MonteOreModal({
           required
           maxLength={150}
           placeholder="Assistenza sito"
-          defaultValue={contratto?.nome}
+          defaultValue={contratto?.nome ?? preventivo?.nome}
         />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">

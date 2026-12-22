@@ -787,7 +787,7 @@ export const STRUMENTI_MCP: StrumentoMcp[] = [
   {
     nome: "crea_monte_ore",
     descrizione:
-      "Crea un contratto a ore (es. 10 ore al mese: 600 minuti) per un cliente, con la ragione sociale che emette; i periodi mensili partono dal giorno di inizio e le ore non usate decadono.",
+      "Crea un contratto a ore (es. 10 ore al mese: 600 minuti) per un cliente, con la ragione sociale che emette; i periodi mensili partono dal giorno di inizio e le ore non usate decadono. Con progettoId il contratto vale solo per quel progetto (il tempo registrato lì lo conta da solo); senza vale per tutti i progetti del cliente.",
     scrittura: true,
     stato: "attivo",
     gruppo: "Tempo",

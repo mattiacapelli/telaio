@@ -37,6 +37,8 @@ export const monteOre = pgTable(
     ragioneSocialeId: uuid("ragione_sociale_id")
       .notNull()
       .references(() => ragioniSociali.id),
+    /** se valorizzato il contratto è dedicato a quel progetto; altrimenti vale per il cliente */
+    progettoId: uuid("progetto_id").references(() => progetti.id),
     /** il preventivo accettato da cui nasce, se c'è */
     preventivoId: uuid("preventivo_id").references(() => preventivi.id),
     nome: text("nome").notNull(),
@@ -56,6 +58,7 @@ export const monteOre = pgTable(
   },
   (t) => [
     index("monte_ore_cliente_idx").on(t.clienteRefId),
+    index("monte_ore_progetto_idx").on(t.progettoId),
     check("monte_ore_minuti_positivi", sql`${t.minutiIncluse} > 0`),
     check(
       "monte_ore_passo_valido",

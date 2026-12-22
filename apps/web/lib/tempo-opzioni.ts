@@ -28,3 +28,13 @@ export async function elencaEmittenti(db: Database) {
     .where(isNull(ragioniSociali.deletedAt))
     .orderBy(ragioniSociali.nome);
 }
+
+/** Contratti a ore che valgono per un progetto: quelli dedicati a lui e quelli generali del suo cliente. */
+export async function contrattiDelProgetto(
+  db: Database,
+  oggi: string,
+  progetto: { id: string; clienteRefId: string | null },
+  stato?: "attivo",
+) {
+  return riepilogoMonteOre(db, oggi, { perProgetto: progetto, stato });
+}

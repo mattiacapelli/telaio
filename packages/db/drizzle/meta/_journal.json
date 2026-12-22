@@ -85,6 +85,13 @@
       "when": 1794928659290,
       "tag": "0011_monte_ore_emittente_ed_extra",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1794958543896,
+      "tag": "0012_monte_ore_progetto",
+      "breakpoints": true
     }
   ]
 }
